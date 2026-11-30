@@ -1,0 +1,55 @@
+{
+  "name": "Cognee",
+  "slug": "cognee",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-01",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.cognee.ai/",
+  "website": "https://www.cognee.ai/",
+  "repository": "https://github.com/topoteretes/cognee",
+  "architectures": [
+    "amd64"
+  ],
+  "platforms": [
+    "pve"
+  ],
+  "logo": "https://raw.githubusercontent.com/topoteretes/cognee/main/assets/cognee-logo.svg",
+  "description": "Cognee is a memory engine for AI agents. It turns documents, conversations and other data into a knowledge graph with vector search, so agents and LLM apps can remember, connect and recall information across sessions through a REST API, a web UI or an MCP server.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cognee.sh",
+      "config_path": "/opt/cognee_data/.env",
+      "resources": {
+        "cpu": 4,
+        "ram": 6144,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "default_user@example.com",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The login password is DEFAULT_USER_PASSWORD in /opt/cognee_data/.env, generated at install.",
+      "type": "info"
+    },
+    {
+      "text": "Set LLM_API_KEY (and LLM_PROVIDER/LLM_MODEL) in /opt/cognee_data/.env before adding data, then run systemctl restart cognee. Without a key it uses local CPU models.",
+      "type": "warning"
+    },
+    {
+      "text": "Anyone who can reach port 8000 can register an account. Accounts are isolated, but they use your LLM key, so keep it on a trusted network.",
+      "type": "warning"
+    }
+  ]
+}
