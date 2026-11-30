@@ -28,7 +28,7 @@
       "resources": {
         "cpu": 4,
         "ram": 6144,
-        "hdd": 25,
+        "hdd": 30,
         "os": "Debian",
         "version": "13"
       }
@@ -48,7 +48,7 @@
       "type": "warning"
     },
     {
-      "text": "Anyone who can reach port 8000 can register an account. Accounts are isolated, but they use your LLM key, so keep it on a trusted network.",
+      "text": "Anyone who can reach port 8000 can register an account, and the MCP server on port 8001 has no login. Keep the container on a trusted network.",
       "type": "warning"
     }
   ]

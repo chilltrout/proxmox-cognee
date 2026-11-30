@@ -37,6 +37,12 @@ mkdir -p /opt/cognee_data/{system,data,cache,home}
 HOME=/opt/cognee_data/home $STD /opt/cognee/.venv/bin/python -c "from cognee_db_workers._kuzu_helpers import install_json_extension_local; install_json_extension_local(buffer_pool_size=268435456)" || true
 msg_ok "Installed Cognee Backend"
 
+msg_info "Installing Cognee MCP Server"
+cd /opt/cognee/cognee-mcp
+$STD uv sync --frozen --no-dev --no-editable --python 3.12
+mkdir -p /opt/cognee_data/mcp-home
+msg_ok "Installed Cognee MCP Server"
+
 msg_info "Building Cognee UI"
 cd /opt/cognee/cognee-frontend
 $STD npm ci
@@ -47,6 +53,7 @@ rm -rf node_modules
 msg_ok "Built Cognee UI"
 
 msg_info "Configuring Cognee"
+DEFAULT_USER_PASSWORD=$(random_password 20)
 cat <<EOF >/opt/cognee_data/.env
 ENV=prod
 LOG_LEVEL=INFO
@@ -75,7 +82,7 @@ VECTOR_DB_PROVIDER=lancedb
 
 ENABLE_BACKEND_ACCESS_CONTROL=true
 DEFAULT_USER_EMAIL=default_user@example.com
-DEFAULT_USER_PASSWORD=$(random_password 20)
+DEFAULT_USER_PASSWORD=${DEFAULT_USER_PASSWORD}
 FASTAPI_USERS_JWT_SECRET=$(random_password 48)
 JWT_LIFETIME_SECONDS=86400
 
@@ -129,6 +136,54 @@ WantedBy=multi-user.target
 EOF
 systemctl enable -q --now cognee cognee-ui
 msg_ok "Created Services"
+
+msg_info "Configuring Cognee MCP Server"
+for _ in {1..150}; do
+  curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 && break
+  sleep 2
+done
+ACCESS_TOKEN=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  --data-urlencode "username=default_user@example.com" \
+  --data-urlencode "password=${DEFAULT_USER_PASSWORD}" | jq -r '.access_token')
+MCP_API_KEY=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/auth/api-keys \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"cognee-mcp"}' | jq -r '.key')
+if [[ -z "$MCP_API_KEY" || "$MCP_API_KEY" == "null" ]]; then
+  msg_error "Could not create an API key for the Cognee MCP Server"
+  exit 1
+fi
+cat <<EOF >/opt/cognee_data/mcp.env
+COGNEE_BASE_URL=http://127.0.0.1:8000
+COGNEE_API_KEY=${MCP_API_KEY}
+COGNEE_API_AUTH_SCHEME=x-api-key
+MCP_ALLOWED_HOSTS=${LOCAL_IP}:*,$(hostname):*
+TELEMETRY_DISABLED=1
+LOG_LEVEL=INFO
+EOF
+chmod 600 /opt/cognee_data/mcp.env
+cat <<EOF >/etc/systemd/system/cognee-mcp.service
+[Unit]
+Description=Cognee MCP Server
+After=network-online.target cognee.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cognee/cognee-mcp
+EnvironmentFile=/opt/cognee_data/mcp.env
+Environment=COGNEE_ENV_FILE=/opt/cognee_data/mcp.env
+Environment=HOME=/opt/cognee_data/mcp-home
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/cognee/cognee-mcp/.venv/bin/cognee-mcp --transport http --host 0.0.0.0 --port 8001
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable -q --now cognee-mcp
+msg_ok "Configured Cognee MCP Server"
 
 motd_ssh
 customize

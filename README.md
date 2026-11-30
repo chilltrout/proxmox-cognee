@@ -21,12 +21,17 @@ following the upstream `Dockerfile`, `entrypoint.sh`, `cognee-frontend/Dockerfil
 | API (FastAPI, Python 3.12) | `cognee/cognee` image | `uv sync --frozen` of the release source with the image's extras → `/opt/cognee/.venv`, `cognee.service` (gunicorn + uvicorn worker) on port **8000** |
 | Keyless extraction | GLiNER + CPU torch baked into the image | same, via upstream's `cognee.tasks.graph.gliner_demo.install` |
 | UI (Next.js 16) | `cognee/cognee-ui` image | Node 22 `next build` (standalone) → `cognee-ui.service` on port **3000** |
+| MCP server | `cognee/cognee-mcp` image (compose `mcp` profile) | `uv sync --frozen` of the release's `cognee-mcp/` (CPU torch) → `cognee-mcp.service`, Streamable HTTP on port **8001**, path `/mcp`, in API mode against the local API with its own API key |
 | Relational / graph / vector DB | SQLite, Ladybug (Kuzu), LanceDB, file-based | same defaults, stored in `/opt/cognee_data/system` |
 
-The optional compose services (Postgres/pgvector, Neo4j, Redis, the MCP container) are not installed. Cognee
-runs fine without them; point the `.env` at an external Postgres or Neo4j if you want them.
+The optional compose services (Postgres/pgvector, Neo4j, Redis) are not installed. Cognee runs fine without
+them; point the `.env` at an external Postgres or Neo4j if you want them.
 
-Defaults: 4 vCPU, 6 GB RAM, 25 GB disk, Debian 13, unprivileged. The first install downloads a few GB of
+Unlike compose, the MCP server does not open cognee's databases itself: it forwards every tool call to the API
+on 127.0.0.1:8000 (API mode). Only one process touches the file databases, and memory written over MCP shows up
+in the UI under the same default user.
+
+Defaults: 4 vCPU, 6 GB RAM, 30 GB disk, Debian 13, unprivileged. The first install downloads a few GB of
 Python wheels and builds the UI, so it takes 10–20 minutes.
 
 ### Files that matter
@@ -37,6 +42,8 @@ Python wheels and builds the UI, so it takes 10–20 minutes.
 /opt/cognee_data/data      ingested source files
 /opt/cognee_data/cache     cognee cache
 /opt/cognee_data/home      HOME of cognee.service: downloaded local models (.cache/huggingface), logs (.cognee/logs)
+/opt/cognee_data/mcp.env   MCP server settings: API key it uses, allowed Host headers
+/opt/cognee_data/mcp-home  HOME of cognee-mcp.service
 /opt/cognee                release source, venv and UI build; wiped and rebuilt on every update
 ```
 
@@ -71,7 +78,7 @@ After the install:
 Everything lives in `/opt/cognee_data/.env`; restart after a change:
 
 ```bash
-systemctl restart cognee cognee-ui
+systemctl restart cognee cognee-ui cognee-mcp
 ```
 
 **LLM.** With no `LLM_API_KEY`, cognee runs keyless: graph extraction with the local GLiNER model and
@@ -90,8 +97,9 @@ All keys are documented in `/opt/cognee/.env.template`.
 **Login.** `DEFAULT_USER_PASSWORD` is applied once, to a default user that has no password yet. Changing it
 in the `.env` later does not change an existing password; use the UI or API for that. Registration
 (`POST /api/v1/auth/register`) is open to anyone who can reach port 8000 and cognee has no switch to close it:
-each account gets its own isolated datasets, but every account spends your LLM key. Keep the container on a
-trusted network or put a reverse proxy that blocks `/api/v1/auth/register` in front of it.
+each account gets its own isolated datasets, but every account spends your LLM key. The MCP server on port 8001
+has no login either (see below). Keep the container on a trusted network, or put a reverse proxy in front that
+blocks `/api/v1/auth/register` and port 8001.
 `ENABLE_BACKEND_ACCESS_CONTROL=false` turns cognee into single-user mode with no login at all.
 
 **Hostname / reverse proxy.** The browser loads the UI from port 3000 and calls the API on port 8000
@@ -118,8 +126,8 @@ update
 ```
 
 It checks the latest `topoteretes/cognee` GitHub release against the installed one (`~/.cognee`) and, if
-newer, stops both services, replaces `/opt/cognee` with the new release, re-syncs the Python environment from
-the release's `uv.lock`, rebuilds the UI and starts everything again. `/opt/cognee_data` (settings and all
+newer, stops all three services, replaces `/opt/cognee` with the new release, re-syncs both Python environments
+(API and MCP) from the release's lockfiles, rebuilds the UI and starts everything again. `/opt/cognee_data` (settings and all
 data) is outside the replaced directory and is not touched. Database migrations run when the API starts.
 
 From the Proxmox host, unattended, with a snapshot to roll back to:
@@ -135,34 +143,50 @@ To run updates on a schedule, put the same line in a cron job on the host.
 
 ## Using it from Claude, Cursor and other MCP clients
 
-Run cognee's MCP server on your own machine in **API mode**, so it talks to this container instead of keeping
-its own local memory. First create an API key on the UI's **API keys** page, then add to the MCP client config,
-e.g. Claude Desktop:
+The container serves MCP over Streamable HTTP at `http://<container-ip>:8001/mcp`. The installer created an API
+key named `cognee-mcp` for the default user and gave it to the MCP server, so clients need no key of their own.
+Tools: `remember`, `recall`, `forget`, `improve`, `cognify_status`, `code_search`.
+
+**Claude Code** (CLI, desktop app, IDE extensions): add to `mcpServers` in `~/.claude.json` (all projects) or to
+a project's `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
-    "cognee": {
-      "command": "uvx",
-      "args": ["cognee-mcp"],
-      "env": {
-        "COGNEE_BASE_URL": "http://<container-ip>:8000",
-        "COGNEE_API_KEY": "<api key>",
-        "COGNEE_API_AUTH_SCHEME": "x-api-key"
-      }
-    }
+    "cognee": { "type": "http", "url": "http://<container-ip>:8001/mcp" }
   }
 }
 ```
 
-(`API_URL`/`API_TOKEN` are only read by upstream's MCP Docker entrypoint; the `cognee-mcp` command itself reads
-the `COGNEE_*` names above. Self-hosted API keys need the `x-api-key` scheme.)
+or, from a terminal: `claude mcp add --transport http --scope user cognee http://<container-ip>:8001/mcp`.
+
+**Claude Desktop** (chat app): its config file only starts local commands, so bridge with
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) (needs Node on that machine) in
+`claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "cognee": { "command": "npx", "args": ["-y", "mcp-remote", "http://<container-ip>:8001/mcp", "--allow-http"] }
+  }
+}
+```
+
+**Cursor, VS Code, others:** any client that supports Streamable HTTP takes the same URL.
+
+The MCP server checks the `Host` header against `MCP_ALLOWED_HOSTS` in `/opt/cognee_data/mcp.env` (container IP
+and hostname by default) and answers anything else with HTTP 421. If you reach it by another name, or the IP
+changes, add it there (`newname:*`, the `:*` is required) and run `systemctl restart cognee-mcp`.
+
+The endpoint itself has no login: anyone who can reach port 8001 can read and write the default user's memory.
+To use a different cognee account, create an API key for it in the UI and replace `COGNEE_API_KEY` in `mcp.env`.
 
 ## Logs and troubleshooting
 
 ```bash
 journalctl -u cognee -f        # API (startup prints the resolved auth posture and the .env it loaded)
 journalctl -u cognee-ui -f     # UI
+journalctl -u cognee-mcp -f    # MCP server
 ls /opt/cognee_data/home/.cognee/logs   # cognee's own rotating log files
 curl http://127.0.0.1:8000/health
 ```

@@ -12,7 +12,7 @@ APP="Cognee"
 var_tags="${var_tags:-ai;knowledge-graph;rag}"
 var_cpu="${var_cpu:-4}"
 var_ram="${var_ram:-6144}"
-var_disk="${var_disk:-25}"
+var_disk="${var_disk:-30}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
@@ -35,7 +35,7 @@ function update_script() {
 
   if check_for_gh_release "cognee" "topoteretes/cognee"; then
     msg_info "Stopping Cognee"
-    systemctl stop cognee-ui cognee
+    systemctl stop cognee-mcp cognee-ui cognee
     msg_ok "Stopped Cognee"
 
     PYTHON_VERSION="3.12" setup_uv
@@ -51,6 +51,11 @@ function update_script() {
     $STD /opt/cognee/.venv/bin/python -m cognee.tasks.graph.gliner_demo.install
     msg_ok "Installed Cognee Backend"
 
+    msg_info "Installing Cognee MCP Server"
+    cd /opt/cognee/cognee-mcp
+    $STD uv sync --frozen --no-dev --no-editable --python 3.12
+    msg_ok "Installed Cognee MCP Server"
+
     msg_info "Building Cognee UI"
     cd /opt/cognee/cognee-frontend
     $STD npm ci
@@ -61,7 +66,7 @@ function update_script() {
     msg_ok "Built Cognee UI"
 
     msg_info "Starting Cognee"
-    systemctl start cognee cognee-ui
+    systemctl start cognee cognee-ui cognee-mcp
     msg_ok "Started Cognee"
     msg_ok "Updated successfully!"
   fi
@@ -76,4 +81,4 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Access it using the following URL:${CL}"
 echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"
-echo -e "${INFO}${YW}Login and LLM settings are in /opt/cognee_data/.env inside the container${CL}"
+echo -e "${INFO}${YW}MCP endpoint for Claude and other clients: ${BGN}http://${IP}:8001/mcp${CL}"
