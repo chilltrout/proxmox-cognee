@@ -55,15 +55,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/chilltrout/proxmox-cogne
 Line 2 of `ct/cognee.sh` (`_CS_DEFAULT_URL`) points the engine at this repository, so it finds
 `install/cognee-install.sh` here and bakes this repository into the container's `update` command.
 A fork only needs that one line changed (or `COMMUNITY_SCRIPTS_URL=<raw base>` in front of the command).
-
-> **Private repository:** `raw.githubusercontent.com` only serves public repositories without a token.
-> While this repository is private, the one-liner above and the in-container `update` cannot fetch the
-> scripts. Install from a clone on the Proxmox host instead (the engine reads `install/` from the
-> checkout next to the `ct/` script):
->
-> ```bash
-> git clone https://github.com/chilltrout/proxmox-cognee.git && bash proxmox-cognee/ct/cognee.sh
-> ```
+A fork kept private can't be fetched from `raw.githubusercontent.com`; run `ct/cognee.sh` from a clone on
+the host instead (the engine then reads `install/` from the checkout), but `update` inside the container
+will not work for it.
 
 After the install:
 
