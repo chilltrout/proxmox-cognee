@@ -194,4 +194,6 @@ curl http://127.0.0.1:8000/health
 ## Status
 
 Written 2026-12-01 against cognee v1.6.11 and the community-scripts engine as of 2026-11-30.
-Not yet run on a real Proxmox host.
+Installed on a real Proxmox host on 2026-12-01 (default settings, no LLM key): API, UI and MCP endpoint come up,
+and an MCP `recall` round-trips through the generated API key. `update` has not been exercised against a newer
+release yet, and arm64 is untested.
